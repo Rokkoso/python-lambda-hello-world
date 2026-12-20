@@ -12,8 +12,12 @@ permissions:
 
 jobs:
   test:
-    name: Test Python Lambda
+    name: Test and optionally deploy Lambda
     runs-on: ubuntu-latest
+    env:
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      LAMBDA_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,32 +43,30 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: zip -j function.zip src/lambda_function.py
 
-      # Configure these GitHub settings to enable the AWS deployment steps:
-      # Secret: AWS_ROLE_ARN
-      # Variables: AWS_REGION and LAMBDA_FUNCTION_NAME
+      # AWS deployment is skipped until all three GitHub settings are configured.
       - name: Configure AWS credentials (OIDC)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.AWS_ROLE_ARN != '' && env.AWS_REGION != '' && env.LAMBDA_FUNCTION_NAME != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy Lambda
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.AWS_ROLE_ARN != '' && env.AWS_REGION != '' && env.LAMBDA_FUNCTION_NAME != ''
         run: |
-          aws lambda update-function-code \\
-            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}" \\
+          aws lambda update-function-code \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
             --zip-file fileb://function.zip
-          aws lambda wait function-updated \\
-            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}"
+          aws lambda wait function-updated \
+            --function-name "$LAMBDA_FUNCTION_NAME"
 
       - name: Invoke deployed Lambda and verify response
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.AWS_ROLE_ARN != '' && env.AWS_REGION != '' && env.LAMBDA_FUNCTION_NAME != ''
         run: |
-          aws lambda invoke \\
-            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}" \\
-            --payload '{"name":"GitHub Actions"}' \\
-            --cli-binary-format raw-in-base64-out \\
+          aws lambda invoke \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --payload '{"name":"GitHub Actions"}' \
+            --cli-binary-format raw-in-base64-out \
             response.json
           cat response.json
           python -c "import json; r=json.load(open('response.json')); assert r['statusCode']==200; print('Lambda invocation OK')"
