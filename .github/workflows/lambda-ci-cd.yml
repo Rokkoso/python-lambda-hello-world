@@ -1,0 +1,70 @@
+name: Python Lambda CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  test:
+    name: Test Python Lambda
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run tests
+        env:
+          PYTHONPATH: src
+        run: pytest -v
+
+      - name: Package Lambda
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: zip -j function.zip src/lambda_function.py
+
+      # Configure these GitHub settings to enable the AWS deployment steps:
+      # Secret: AWS_ROLE_ARN
+      # Variables: AWS_REGION and LAMBDA_FUNCTION_NAME
+      - name: Configure AWS credentials (OIDC)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy Lambda
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        run: |
+          aws lambda update-function-code \\
+            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}" \\
+            --zip-file fileb://function.zip
+          aws lambda wait function-updated \\
+            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}"
+
+      - name: Invoke deployed Lambda and verify response
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_REGION != '' && vars.LAMBDA_FUNCTION_NAME != '' && secrets.AWS_ROLE_ARN != ''
+        run: |
+          aws lambda invoke \\
+            --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}" \\
+            --payload '{"name":"GitHub Actions"}' \\
+            --cli-binary-format raw-in-base64-out \\
+            response.json
+          cat response.json
+          python -c "import json; r=json.load(open('response.json')); assert r['statusCode']==200; print('Lambda invocation OK')"
