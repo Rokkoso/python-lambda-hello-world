@@ -41,6 +41,12 @@ jobs:
           PYTHONPATH: src
         run: pytest -v
 
+      - name: Static Type Checking - Mypy
+        run: mypy --check-untyped-defs src
+
+      - name: Security Analysis - Bandit
+        run: bandit -r src
+
       # SonarQube Cloud: quality and security analysis before packaging/deployment.
       - name: SonarQube analysis
         if: vars.SONAR_ORGANIZATION != '' && vars.SONAR_PROJECT_KEY != ''
