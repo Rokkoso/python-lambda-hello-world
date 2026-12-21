@@ -1,9 +1,10 @@
 """AWS Lambda Hello World."""
 
 import json
+from typing import Any
 
 
-def lambda_handler(event, context):
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Return a greeting and echo the incoming event."""
     event = event or {}
     name = event.get("name", "mundo")
